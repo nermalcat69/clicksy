@@ -42,8 +42,7 @@ pub fn run_event_listener(state: Arc<SharedState>) {
     }
 }
 
-/// Returns true for keys that contribute to actual typing (used for WPM).
-/// Excludes modifiers, navigation, function keys, and numpad.
+/// True for keys that count toward WPM — excludes modifiers, nav, function keys, and numpad.
 fn is_typing_key(key: &Key) -> bool {
     !matches!(key,
         Key::ControlLeft  | Key::ControlRight |

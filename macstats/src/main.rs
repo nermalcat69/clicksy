@@ -1,4 +1,3 @@
-// Daemon modules (used by `macstats serve`)
 mod accessibility;
 mod aggregator;
 mod api;
@@ -17,8 +16,6 @@ use std::sync::Arc;
 const API: &str        = "http://127.0.0.1:8421/api";
 const BUNDLE_ID: &str  = "com.graycup.macstats";
 const PLIST_LABEL: &str = BUNDLE_ID;
-
-// ── CLI definition ────────────────────────────────────────────────────────────
 
 #[derive(Parser)]
 #[command(name = "macstats", about = "MacStats — personal analytics for your Mac", version)]
@@ -69,19 +66,16 @@ enum ExportCmd { Json, Csv }
 #[derive(Subcommand)]
 enum DaemonCmd { Start, Stop, Restart, Status }
 
-// ── Entry ─────────────────────────────────────────────────────────────────────
-
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    // `serve` must block on the main thread (rdev CFRunLoop requirement)
+    // `serve` blocks on the main thread (rdev CFRunLoop requirement)
     if matches!(cli.command, Some(Cmd::Serve) | None) {
         if matches!(cli.command, Some(Cmd::Serve)) {
             return run_serve();
         }
     }
 
-    // All other commands are async (HTTP to daemon)
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -107,8 +101,6 @@ async fn run_cli(cli: Cli) -> Result<()> {
     }
 }
 
-// ── Daemon (serve) ────────────────────────────────────────────────────────────
-
 fn run_serve() -> Result<()> {
     use tracing_subscriber::{fmt, EnvFilter};
 
@@ -127,7 +119,7 @@ fn run_serve() -> Result<()> {
 
     let state = Arc::new(state::SharedState::new());
 
-    // Warm battery cache from DB
+    // Warm battery cache so first API call has data before the 5-min sample fires.
     {
         let s = state.clone();
         let d = db.clone();
@@ -138,8 +130,8 @@ fn run_serve() -> Result<()> {
         });
     }
 
-    // Start the API + aggregation immediately (tokio in background thread).
-    // This means `macstats today` works even before accessibility is granted.
+    // API + aggregation run in a background tokio thread so `macstats today`
+    // works even before accessibility is granted.
     let async_state = state.clone();
     let async_db    = db.clone();
     std::thread::Builder::new()
@@ -152,10 +144,8 @@ fn run_serve() -> Result<()> {
                 .block_on(async_main(async_state, async_db));
         })?;
 
-    // Blocks on main thread (rdev CFRunLoop).
-    // If accessibility is not granted, rdev returns an error immediately —
-    // collector::run_event_listener handles it by opening System Settings.
-    // launchd (KeepAlive=true, ThrottleInterval=5) then restarts us.
+    // Blocks the main thread on the rdev CFRunLoop. If permissions aren't
+    // granted yet, the collector exits 0 and launchd restarts us in 5 s.
     collector::run_event_listener(state);
     Ok(())
 }
@@ -170,8 +160,6 @@ async fn async_main(state: Arc<state::SharedState>, db: Arc<macstats_core::Datab
     );
 }
 
-// ── HTTP helper ───────────────────────────────────────────────────────────────
-
 async fn get(endpoint: &str) -> Result<Value> {
     let url = format!("{API}{endpoint}");
     reqwest::get(&url)
@@ -181,8 +169,6 @@ async fn get(endpoint: &str) -> Result<Value> {
         .await
         .context("parsing response")
 }
-
-// ── CLI commands ──────────────────────────────────────────────────────────────
 
 async fn cmd_overview() -> Result<()> {
     let v = get("/stats").await?;
@@ -385,12 +371,10 @@ fn cmd_daemon(action: DaemonCmd) -> Result<()> {
     Ok(())
 }
 
-/// Path to the .app bundle (the thing users add in System Settings).
 fn app_bundle_path() -> String {
     expand_tilde("~/.local/bin/MacStats.app")
 }
 
-/// Path to the executable inside the bundle (what launchd runs).
 fn bundle_exe_path() -> String {
     format!("{}/Contents/MacOS/macstats", app_bundle_path())
 }
@@ -399,19 +383,17 @@ fn cmd_install() -> Result<()> {
     let src = std::env::current_exe()
         .context("cannot determine own path")?;
 
-    // Create MacStats.app bundle structure.
     let app   = app_bundle_path();
     let macos = format!("{app}/Contents/MacOS");
     let exe   = bundle_exe_path();
 
     std::fs::create_dir_all(&macos).context("create MacStats.app/Contents/MacOS")?;
 
-    // Symlink ~/.local/bin/macstats → inside the bundle so `macstats` works on PATH.
+    // Symlink so `macstats` on PATH points inside the bundle (TCC tracks the bundle ID, not path).
     let symlink = expand_tilde("~/.local/bin/macstats");
     let _ = std::fs::remove_file(&symlink);
     std::os::unix::fs::symlink(&exe, &symlink).context("create ~/.local/bin/macstats symlink")?;
 
-    // Write Info.plist — the bundle ID is what TCC remembers, not the path.
     let info_plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -443,7 +425,6 @@ fn cmd_install() -> Result<()> {
     std::fs::write(format!("{app}/Contents/Info.plist"), info_plist)
         .context("write Info.plist")?;
 
-    // Copy binary into the bundle.
     std::fs::copy(&src, &exe).context("copy binary into bundle")?;
     #[cfg(unix)]
     {
@@ -452,8 +433,7 @@ fn cmd_install() -> Result<()> {
             .context("chmod +x")?;
     }
 
-    // Sign with an identifier-based designated requirement so TCC recognises the
-    // bundle by ID across rebuilds — not by binary hash (which changes every build).
+    // Sign with an identifier DR so TCC recognises the bundle by ID, not binary hash.
     let dr = format!("=designated => identifier \"{BUNDLE_ID}\"");
     match std::process::Command::new("codesign")
         .args(["--force", "--deep", "--sign", "-", "--requirements", &dr, &app])
@@ -463,7 +443,6 @@ fn cmd_install() -> Result<()> {
         _ => eprintln!("  (codesign skipped — install Xcode Command Line Tools if tap fails)"),
     }
 
-    // Write launchd plist pointing at the bundle executable.
     let plist_dir  = expand_tilde("~/Library/LaunchAgents");
     let plist_file = plist_path();
     std::fs::create_dir_all(&plist_dir).context("create LaunchAgents dir")?;
@@ -500,7 +479,6 @@ fn cmd_install() -> Result<()> {
     std::fs::write(&plist_file, plist).context("write plist")?;
     println!("Wrote   → {plist_file}");
 
-    // Unload any previous version (ignore errors), then load.
     let _ = std::process::Command::new("launchctl").args(["unload", &plist_file]).output();
     run_cmd("launchctl", &["load", "-w", &plist_file])?;
 
@@ -546,8 +524,6 @@ fn print_accessibility_instructions(app_path: &str) {
     println!("  After granting both:  macstats daemon restart");
     println!("  Dashboard → {}", "http://localhost:8421".cyan());
 }
-
-// ── Display helpers ───────────────────────────────────────────────────────────
 
 fn header(title: &str) {
     println!();
@@ -606,8 +582,6 @@ fn fmt_ts(ts: Option<i64>) -> String {
         .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
         .unwrap_or_else(|| "—".to_string())
 }
-
-// ── System helpers ────────────────────────────────────────────────────────────
 
 fn plist_path() -> String {
     format!(

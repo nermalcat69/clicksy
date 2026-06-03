@@ -5,8 +5,6 @@ use core_foundation::{
     string::CFString,
 };
 
-// ── Accessibility (AX) ────────────────────────────────────────────────────────
-
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
     fn AXIsProcessTrustedWithOptions(
@@ -14,13 +12,11 @@ extern "C" {
     ) -> bool;
 }
 
-/// Returns true if this process already has Accessibility permission.
 pub fn is_trusted() -> bool {
     unsafe { AXIsProcessTrustedWithOptions(std::ptr::null()) }
 }
 
-/// If not granted, shows the standard system dialog (System Settings →
-/// Accessibility). Returns whether access is currently granted.
+/// Shows the Accessibility system dialog if not yet granted. Returns current status.
 pub fn request_access() -> bool {
     let key = CFString::from_static_string("AXTrustedCheckOptionPrompt");
     let dict = CFDictionary::from_CFType_pairs(&[(
@@ -30,13 +26,9 @@ pub fn request_access() -> bool {
     unsafe { AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef()) }
 }
 
-// ── Input Monitoring (rdev / CGEventTap listen-only) ─────────────────────────
-//
 // rdev uses kCGEventTapOptionListenOnly, which on macOS Sonoma+ requires the
-// separate "Input Monitoring" TCC permission (kIOHIDRequestTypeListenEvent),
-// not just Accessibility.  Without it the event tap starts silently but the
-// callback is never called.
-
+// "Input Monitoring" TCC permission (kIOHIDRequestTypeListenEvent) separately
+// from Accessibility. Without it the event tap starts but the callback is never called.
 #[link(name = "IOKit", kind = "framework")]
 extern "C" {
     // Returns 0 = granted, 1 = denied, 2 = not determined.
@@ -51,8 +43,7 @@ pub fn input_monitoring_granted() -> bool {
     unsafe { IOHIDCheckAccess(IOHID_REQUEST_TYPE_LISTEN_EVENT) == 0 }
 }
 
-/// If not granted, shows the Input Monitoring system prompt.
-/// Returns whether access is currently granted.
+/// Shows the Input Monitoring system prompt if not yet granted. Returns current status.
 pub fn request_input_monitoring() -> bool {
     unsafe { IOHIDRequestAccess(IOHID_REQUEST_TYPE_LISTEN_EVENT) }
 }

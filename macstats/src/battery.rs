@@ -78,7 +78,6 @@ fn sample_battery() -> Option<BatteryStat> {
     })
 }
 
-/// Parse `"Key" = <integer>` from ioreg text output (top-level fields only).
 fn ioreg_int(text: &str, key: &str) -> Option<i64> {
     let needle = format!("\"{}\" = ", key);
     text.lines()

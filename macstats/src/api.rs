@@ -1,4 +1,3 @@
-/// Axum REST API + embedded SvelteKit dashboard served on localhost:8421.
 use std::sync::Arc;
 
 use axum::{
@@ -15,7 +14,7 @@ use tower_http::cors::{Any, CorsLayer};
 use tracing::info;
 
 static DASHBOARD: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../dashboard/build");
-// Forces recompilation (and re-embedding) when the dashboard build changes.
+// Triggers recompilation when the dashboard build changes (via build.rs hash).
 include!(concat!(env!("OUT_DIR"), "/dashboard_ver.rs"));
 
 use macstats_core::{
@@ -56,8 +55,7 @@ pub async fn run_server(app_state: AppState) {
         .with_state(app_state);
 
     let addr = "127.0.0.1:8421";
-    // Retry for up to 15 s — launchd may restart us while the previous
-    // instance is still releasing the port.
+    // Retry for 15 s in case launchd restarts us while the old instance still holds the port.
     let listener = {
         let mut attempts = 0u32;
         loop {
@@ -74,8 +72,6 @@ pub async fn run_server(app_state: AppState) {
     info!("API server listening on http://{addr}");
     axum::serve(listener, router).await.expect("server error");
 }
-
-// ── Handlers ──────────────────────────────────────────────────────────────────
 
 async fn stats(State(s): State<AppState>) -> Json<Value> {
     let lifetime   = s.db.get_lifetime().unwrap_or_default();
@@ -209,8 +205,6 @@ async fn history_year(State(s): State<AppState>) -> Json<Value> {
     Json(serde_json::to_value(s.db.get_history_year().unwrap_or_default()).unwrap())
 }
 
-// ── Static dashboard ──────────────────────────────────────────────────────────
-
 async fn serve_dashboard(uri: Uri) -> impl IntoResponse {
     let raw = uri.path().trim_start_matches('/');
     let path = if raw.is_empty() { "index.html" } else { raw };
@@ -227,7 +221,7 @@ async fn serve_dashboard(uri: Uri) -> impl IntoResponse {
                 .unwrap()
         }
         None => {
-            // SPA fallback: unknown paths → index.html (client-side router handles it)
+            // SPA fallback: unknown paths → index.html for client-side routing.
             let index = DASHBOARD.get_file("index.html")
                 .map(|f| f.contents())
                 .unwrap_or(b"Not found");

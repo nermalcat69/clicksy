@@ -1,4 +1,3 @@
-/// Per-minute flush + hourly/daily/monthly rollup scheduler.
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -10,7 +9,7 @@ use macstats_core::{Database, MinuteStat};
 
 use crate::state::SharedState;
 
-const IDLE_THRESHOLD_SECS: u64 = 300; // 5 minutes
+const IDLE_THRESHOLD_SECS: u64 = 60; // 1 minute — no input for 60s = idle
 
 pub async fn run(state: Arc<SharedState>, db: Arc<Database>) {
     let mut minute_tick  = interval(Duration::from_secs(60));
@@ -20,7 +19,7 @@ pub async fn run(state: Arc<SharedState>, db: Arc<Database>) {
     let mut vacuum_tick  = interval(Duration::from_secs(86400 * 7));
     let mut active_tick  = interval(Duration::from_secs(1));
 
-    // skip the first (immediate) tick for the longer intervals
+    // Skip the immediate first tick on longer intervals.
     hourly_tick.tick().await;
     daily_tick.tick().await;
     monthly_tick.tick().await;
@@ -46,7 +45,6 @@ pub async fn run(state: Arc<SharedState>, db: Arc<Database>) {
                 if let Err(e) = db.rollup_daily() {
                     error!("daily rollup failed: {e}");
                 }
-                // update fastest day
                 if let Ok(today) = db.get_today() {
                     let _ = db.update_fastest_day(today.keys);
                 }
@@ -84,7 +82,6 @@ async fn check_idle(state: &SharedState, db: &Arc<Database>) {
     let idle = state.seconds_since_activity() >= IDLE_THRESHOLD_SECS;
 
     if idle {
-        // Close current session if open
         let mut session_guard = state.session_start.lock();
         if let Some((_start_ts, row_id)) = session_guard.take() {
             let end_ts = Utc::now().timestamp();
@@ -97,7 +94,6 @@ async fn check_idle(state: &SharedState, db: &Arc<Database>) {
             let _ = db.increment_lifetime_sessions();
         }
     } else {
-        // Open a new session if none is active
         let mut session_guard = state.session_start.lock();
         if session_guard.is_none() {
             let now = Utc::now().timestamp();

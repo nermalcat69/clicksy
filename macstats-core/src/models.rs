@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-// ── Rollup rows ──────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct MinuteStat {
     pub timestamp: i64,
@@ -52,8 +50,6 @@ pub struct MonthlyStat {
     pub max_wpm: f64,
 }
 
-// ── Lifetime ─────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct LifetimeStat {
     pub total_keys: i64,
@@ -72,8 +68,6 @@ pub struct LifetimeStat {
     pub last_boot_time: i64,
 }
 
-// ── Battery ──────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct BatteryStat {
     pub timestamp: i64,
@@ -83,8 +77,6 @@ pub struct BatteryStat {
     pub is_charging: bool,
     pub charge_percent: Option<f64>,
 }
-
-// ── Sessions ──────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
@@ -101,8 +93,6 @@ impl Session {
         self.end_time.map(|e| e - self.start_time)
     }
 }
-
-// ── Achievements ──────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Achievement {
@@ -128,8 +118,6 @@ pub fn all_achievements() -> Vec<Achievement> {
         Achievement { name: "Marathon Session",    description: "Single session over 4 hours", unlocked_at: None },
     ]
 }
-
-// ── API response shapes ───────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct OverviewResponse {

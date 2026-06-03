@@ -34,7 +34,6 @@ impl Database {
         let conn = self.conn.lock();
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
         conn.execute_batch(SCHEMA)?;
-        // Seed lifetime row if first run
         conn.execute(
             "INSERT OR IGNORE INTO lifetime_stats (id, first_install_date, last_boot_time) \
              VALUES (1, unixepoch('now'), 0)",
@@ -43,8 +42,6 @@ impl Database {
         info!("database initialised");
         Ok(())
     }
-
-    // ── Minute flush ──────────────────────────────────────────────────────────
 
     pub fn upsert_minute(&self, stat: &MinuteStat) -> Result<()> {
         let conn = self.conn.lock();
@@ -68,8 +65,6 @@ impl Database {
         )?;
         Ok(())
     }
-
-    // ── Lifetime update (called every minute) ────────────────────────────────
 
     pub fn update_lifetime(&self, stat: &MinuteStat) -> Result<()> {
         let conn = self.conn.lock();
@@ -137,8 +132,6 @@ impl Database {
         )?;
         Ok(())
     }
-
-    // ── Rollups ───────────────────────────────────────────────────────────────
 
     /// Aggregate minute rows older than 7d into hourly rows, then delete them.
     pub fn rollup_hourly(&self) -> Result<()> {
@@ -241,8 +234,6 @@ impl Database {
         Ok(())
     }
 
-    // ── Queries ───────────────────────────────────────────────────────────────
-
     pub fn get_lifetime(&self) -> Result<LifetimeStat> {
         let conn = self.conn.lock();
         let stat = conn.query_row(
@@ -278,7 +269,6 @@ impl Database {
         let today = Utc::now().format("%Y-%m-%d").to_string();
         let conn = self.conn.lock();
 
-        // Sum up today's minute_stats (still in rolling window)
         let row: Option<(i64, i64, i64, f64, i64, f64, f64)> = conn
             .query_row(
                 "SELECT SUM(keys), SUM(left_clicks), SUM(right_clicks), \
@@ -290,7 +280,7 @@ impl Database {
             )
             .ok();
 
-        // Also check daily_stats in case rollup already happened
+        // Also check daily_stats in case today's hourly rollup already ran.
         let daily: Option<DailyStat> = conn
             .query_row(
                 "SELECT date, keys, left_clicks, right_clicks, scroll_delta, \
@@ -596,7 +586,6 @@ impl Database {
     }
 }
 
-// ── Schema ─────────────────────────────────────────────────────────────────
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS minute_stats (
