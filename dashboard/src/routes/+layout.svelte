@@ -7,6 +7,13 @@
   let isActive = false;
   let daemonOk = false;
   let interval: ReturnType<typeof setInterval>;
+  let theme: 'dark' | 'light' = 'dark';
+
+  function toggleTheme() {
+    theme = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('macstats-theme', theme);
+  }
 
   async function ping() {
     try {
@@ -19,19 +26,24 @@
   }
 
   onMount(() => {
+    const saved = localStorage.getItem('macstats-theme') as 'dark' | 'light' | null;
+    if (saved) {
+      theme = saved;
+      document.documentElement.setAttribute('data-theme', theme);
+    }
     ping();
     interval = setInterval(ping, 10_000);
   });
   onDestroy(() => clearInterval(interval));
 
   const links = [
-    { href: '/',            label: 'Overview',     icon: '◈' },
-    { href: '/keyboard',    label: 'Keyboard',      icon: '⌨' },
-    { href: '/typing',      label: 'Typing',        icon: '⚡' },
-    { href: '/mouse',       label: 'Mouse',         icon: '⊙' },
-    { href: '/battery',     label: 'Battery',       icon: '▮' },
-    { href: '/sessions',    label: 'Sessions',      icon: '≋' },
-    { href: '/achievements',label: 'Achievements',  icon: '★' },
+    { href: '/',            label: 'Overview',    icon: '◈' },
+    { href: '/keyboard',    label: 'Keyboard',     icon: '⌨' },
+    { href: '/typing',      label: 'Typing',       icon: '⚡' },
+    { href: '/mouse',       label: 'Mouse',        icon: '⊙' },
+    { href: '/battery',     label: 'Battery',      icon: '▮' },
+    { href: '/sessions',    label: 'Sessions',     icon: '≋' },
+    { href: '/achievements',label: 'Achievements', icon: '★' },
   ];
 </script>
 
@@ -46,6 +58,10 @@
         </a>
       {/each}
     </nav>
+
+    <button class="theme-toggle" on:click={toggleTheme}>
+      {theme === 'dark' ? '☀ Light mode' : '◑ Dark mode'}
+    </button>
 
     <div class="daemon-status">
       <div class="dot" class:active={daemonOk && isActive}></div>

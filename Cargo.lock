@@ -1032,6 +1032,7 @@ dependencies = [
  "battery",
  "chrono",
  "clap",
+ "core-foundation 0.9.4",
  "include_dir",
  "libc",
  "macstats-core",

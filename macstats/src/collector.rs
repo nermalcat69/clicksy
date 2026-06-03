@@ -1,48 +1,80 @@
-/// Quartz Event Tap listener — runs on the main thread via rdev.
-///
-/// Counts keystrokes, clicks, and scroll delta without recording any content.
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use rdev::{listen, Button, Event, EventType};
-use tracing::{error, info};
+use rdev::{listen, Button, Event, EventType, Key};
+use tracing::{error, info, warn};
 
 use crate::state::SharedState;
 
-/// Block until the event tap exits (error or signal).  Must be called from
-/// the main thread on macOS because rdev uses the main CFRunLoop internally.
 pub fn run_event_listener(state: Arc<SharedState>) {
-    info!("starting event tap");
+    if !crate::accessibility::request_access() {
+        warn!("accessibility not granted — system dialog shown, waiting for approval");
+        eprintln!(
+            "\n[MacStats] Accessibility permission required.\n\
+             System Settings → Privacy & Security → Accessibility\n\
+             Add MacStats.app and toggle it ON.\n\
+             Restarting automatically every 5 s.\n"
+        );
+        std::process::exit(0);
+    }
+
+    if !crate::accessibility::request_input_monitoring() {
+        warn!("input monitoring not granted — system dialog shown, waiting for approval");
+        eprintln!(
+            "\n[MacStats] Input Monitoring permission required.\n\
+             System Settings → Privacy & Security → Input Monitoring\n\
+             Add MacStats.app and toggle it ON.\n\
+             Restarting automatically every 5 s.\n"
+        );
+        std::process::exit(0);
+    }
+
+    info!("accessibility + input monitoring granted — starting event tap");
 
     let result = listen(move |event: Event| handle_event(&state, &event));
 
     match result {
         Ok(()) => {}
         Err(e) => {
-            error!("event tap failed: {:?}", e);
-            let bin = std::env::current_exe()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|_| "macstats".into());
-            crate::accessibility::on_permission_denied(&bin);
-            // Exit cleanly — launchd KeepAlive restarts us every 5 s.
-            // Once Accessibility is granted the next start succeeds.
-            std::process::exit(0);
+            error!("event tap error: {:?}", e);
+            std::process::exit(1);
         }
     }
 }
 
 fn handle_event(state: &Arc<SharedState>, event: &Event) {
-    match event.event_type {
-        EventType::KeyPress(_) => {
+    match &event.event_type {
+        EventType::KeyPress(key) => {
+            match key {
+                Key::ControlLeft | Key::ControlRight => {
+                    state.ctrl_held.store(true, Ordering::Relaxed);
+                }
+                _ => {}
+            }
             state.keys_this_minute.fetch_add(1, Ordering::Relaxed);
             state.session_keys.fetch_add(1, Ordering::Relaxed);
-            state.update_wpm();
+            state.record_keypress();
             state.record_activity();
         }
 
+        EventType::KeyRelease(key) => {
+            match key {
+                Key::ControlLeft | Key::ControlRight => {
+                    state.ctrl_held.store(false, Ordering::Relaxed);
+                }
+                _ => {}
+            }
+        }
+
         EventType::ButtonPress(Button::Left) => {
-            state.left_clicks_this_minute.fetch_add(1, Ordering::Relaxed);
-            state.session_left_clicks.fetch_add(1, Ordering::Relaxed);
+            // On MacBooks, Ctrl+Left is a right-click (two-finger tap or Ctrl+click).
+            if state.ctrl_held.load(Ordering::Relaxed) {
+                state.right_clicks_this_minute.fetch_add(1, Ordering::Relaxed);
+                state.session_right_clicks.fetch_add(1, Ordering::Relaxed);
+            } else {
+                state.left_clicks_this_minute.fetch_add(1, Ordering::Relaxed);
+                state.session_left_clicks.fetch_add(1, Ordering::Relaxed);
+            }
             state.record_activity();
         }
 

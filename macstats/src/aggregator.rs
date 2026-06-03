@@ -30,6 +30,7 @@ pub async fn run(state: Arc<SharedState>, db: Arc<Database>) {
         tokio::select! {
             _ = active_tick.tick() => {
                 tick_active_seconds(&state);
+                state.tick_typing_second();
                 check_idle(&state, &db).await;
             }
             _ = minute_tick.tick() => {
@@ -109,8 +110,8 @@ async fn check_idle(state: &SharedState, db: &Arc<Database>) {
 }
 
 async fn flush_minute(state: &SharedState, db: &Arc<Database>) {
-    let ts = (Utc::now().timestamp() / 60) * 60; // floor to minute boundary
-    let (keys, left, right, scroll, active, avg_wpm, max_wpm) = state.flush_minute();
+    let ts = (Utc::now().timestamp() / 60) * 60;
+    let (keys, left, right, scroll, active, avg_wpm, max_wpm, _peak_10s) = state.flush_minute();
 
     if keys == 0 && left == 0 && right == 0 && scroll == 0.0 { return; }
 

@@ -15,6 +15,8 @@ use tower_http::cors::{Any, CorsLayer};
 use tracing::info;
 
 static DASHBOARD: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../dashboard/build");
+// Forces recompilation (and re-embedding) when the dashboard build changes.
+include!(concat!(env!("OUT_DIR"), "/dashboard_ver.rs"));
 
 use macstats_core::{
     models::{all_achievements, OverviewResponse, ProductivityScore, TypingResponse},
@@ -54,8 +56,21 @@ pub async fn run_server(app_state: AppState) {
         .with_state(app_state);
 
     let addr = "127.0.0.1:8421";
-    let listener = tokio::net::TcpListener::bind(addr).await
-        .expect("failed to bind 127.0.0.1:8421");
+    // Retry for up to 15 s — launchd may restart us while the previous
+    // instance is still releasing the port.
+    let listener = {
+        let mut attempts = 0u32;
+        loop {
+            match tokio::net::TcpListener::bind(addr).await {
+                Ok(l) => break l,
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && attempts < 15 => {
+                    attempts += 1;
+                    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+                }
+                Err(e) => panic!("failed to bind {addr}: {e}"),
+            }
+        }
+    };
     info!("API server listening on http://{addr}");
     axum::serve(listener, router).await.expect("server error");
 }
@@ -107,15 +122,15 @@ async fn keyboard(State(s): State<AppState>) -> Json<Value> {
 }
 
 async fn typing(State(s): State<AppState>) -> Json<Value> {
-    let lifetime = s.db.get_lifetime().unwrap_or_default();
-    let today    = s.db.get_today().unwrap_or_default();
-    let current_wpm = s.state.get_current_wpm();
+    let lifetime    = s.db.get_lifetime().unwrap_or_default();
+    let today       = s.db.get_today().unwrap_or_default();
+    let peak_wpm_10s = s.state.get_peak_wpm_10s();
 
     let resp = TypingResponse {
-        current_wpm,
-        avg_wpm_today: today.average_wpm,
+        avg_typing_wpm:  today.average_wpm,
+        peak_wpm_1m:     today.max_wpm,
+        peak_wpm_10s,
         highest_wpm_ever: lifetime.highest_wpm,
-        fastest_day_keys: lifetime.fastest_day_keys,
     };
     Json(serde_json::to_value(resp).unwrap())
 }

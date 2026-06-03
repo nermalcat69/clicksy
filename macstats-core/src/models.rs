@@ -161,8 +161,8 @@ impl ProductivityScore {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TypingResponse {
-    pub current_wpm: f64,
-    pub avg_wpm_today: f64,
+    pub avg_typing_wpm: f64,
+    pub peak_wpm_1m: f64,
+    pub peak_wpm_10s: f64,
     pub highest_wpm_ever: f64,
-    pub fastest_day_keys: i64,
 }

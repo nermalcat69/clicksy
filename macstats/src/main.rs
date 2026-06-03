@@ -15,7 +15,8 @@ use serde_json::Value;
 use std::sync::Arc;
 
 const API: &str        = "http://127.0.0.1:8421/api";
-const PLIST_LABEL: &str = "com.macstats.daemon";
+const BUNDLE_ID: &str  = "com.graycup.macstats";
+const PLIST_LABEL: &str = BUNDLE_ID;
 
 // ── CLI definition ────────────────────────────────────────────────────────────
 
@@ -195,8 +196,7 @@ async fn cmd_overview() -> Result<()> {
     kv("Left Clicks",  fmt_num(today["left_clicks"].as_i64()));
     kv("Right Clicks", fmt_num(today["right_clicks"].as_i64()));
     kv("Active Time",  fmt_duration(today["active_seconds"].as_i64()));
-    kv("Avg WPM",      fmt_f(today["average_wpm"].as_f64()));
-    kv("Current WPM",  fmt_f(v["current_wpm"].as_f64()));
+    kv("Avg Typing WPM", fmt_f(today["average_wpm"].as_f64()));
 
     section("Lifetime");
     kv("Total Keys",   fmt_num(lifetime["total_keys"].as_i64()));
@@ -210,10 +210,10 @@ async fn cmd_overview() -> Result<()> {
 
     if let Some(bat) = v.get("battery").and_then(|b| if b.is_null() { None } else { Some(b) }) {
         section("Battery");
-        kv("Charge",   fmt_f(bat["charge_percent"].as_f64()).to_string() + "%");
-        kv("Health",   fmt_f(bat["health_percent"].as_f64()).to_string() + "%");
-        kv("Cycles",   fmt_num(bat["cycle_count"].as_i64()));
-        kv("Charging", if bat["is_charging"].as_bool().unwrap_or(false) { "Yes" } else { "No" });
+        kv("Charge",     fmt_f(bat["charge_percent"].as_f64()).to_string() + "%");
+        kv("Health",     fmt_f(bat["health_percent"].as_f64()).to_string() + "%");
+        kv("Cycles",     fmt_num(bat["cycle_count"].as_i64()));
+        kv("Plugged In", if bat["is_charging"].as_bool().unwrap_or(false) { "Yes" } else { "No" });
     }
 
     println!();
@@ -228,19 +228,18 @@ async fn cmd_overview() -> Result<()> {
 async fn cmd_keyboard() -> Result<()> {
     let v = get("/keyboard").await?;
     header("Keyboard Analytics");
-    kv("Total Keys",   fmt_num(v["total_keys"].as_i64()));
-    kv("Left Clicks",  fmt_num(v["total_left_clicks"].as_i64()));
-    kv("Right Clicks", fmt_num(v["total_right_clicks"].as_i64()));
+    kv("Total Keys (lifetime)", fmt_num(v["total_keys"].as_i64()));
+    kv("Today",                 fmt_num(v["today_keys"].as_i64()));
     Ok(())
 }
 
 async fn cmd_typing() -> Result<()> {
     let v = get("/typing").await?;
     header("Typing Analytics");
-    kv("Current WPM",      fmt_f(v["current_wpm"].as_f64()));
-    kv("Avg WPM Today",    fmt_f(v["avg_wpm_today"].as_f64()));
-    kv("Highest WPM Ever", fmt_f(v["highest_wpm_ever"].as_f64()));
-    kv("Fastest Day Keys", fmt_num(v["fastest_day_keys"].as_i64()));
+    kv("Avg Typing WPM",  fmt_f(v["avg_typing_wpm"].as_f64()));
+    kv("Peak 10s WPM",    fmt_f(v["peak_wpm_10s"].as_f64()));
+    kv("Peak 1m WPM",     fmt_f(v["peak_wpm_1m"].as_f64()));
+    kv("All-time Peak",   fmt_f(v["highest_wpm_ever"].as_f64()));
     Ok(())
 }
 
@@ -259,11 +258,10 @@ async fn cmd_battery() -> Result<()> {
     let v = get("/battery").await?;
     header("Battery");
     if let Some(b) = v.get("latest").and_then(|b| if b.is_null() { None } else { Some(b) }) {
-        kv("Charge",       fmt_f(b["charge_percent"].as_f64()) + "%");
-        kv("Health",       fmt_f(b["health_percent"].as_f64()) + "%");
-        kv("Cycle Count",  fmt_num(b["cycle_count"].as_i64()));
-        kv("Max Capacity", fmt_f(b["max_capacity_wh"].as_f64()) + " Wh");
-        kv("Charging",     if b["is_charging"].as_bool().unwrap_or(false) { "Yes" } else { "No" });
+        kv("Charge",      fmt_f(b["charge_percent"].as_f64()) + "%");
+        kv("Health",      fmt_f(b["health_percent"].as_f64()) + "%");
+        kv("Cycles",      fmt_num(b["cycle_count"].as_i64()));
+        kv("Plugged In",  if b["is_charging"].as_bool().unwrap_or(false) { "Yes" } else { "No" });
     } else {
         println!("  {}", "No battery data yet (daemon samples every 5 min)".dimmed());
     }
@@ -388,36 +386,85 @@ fn cmd_daemon(action: DaemonCmd) -> Result<()> {
     Ok(())
 }
 
-fn installed_bin_path() -> String {
-    expand_tilde("~/.local/bin/macstats")
+/// Path to the .app bundle (the thing users add in System Settings).
+fn app_bundle_path() -> String {
+    expand_tilde("~/.local/bin/MacStats.app")
+}
+
+/// Path to the executable inside the bundle (what launchd runs).
+fn bundle_exe_path() -> String {
+    format!("{}/Contents/MacOS/macstats", app_bundle_path())
 }
 
 fn cmd_install() -> Result<()> {
     let src = std::env::current_exe()
         .context("cannot determine own path")?;
 
-    // Install to a stable, user-writable location so Accessibility can find it.
-    let install_dir = expand_tilde("~/.local/bin");
-    std::fs::create_dir_all(&install_dir).context("create ~/.local/bin")?;
-    let bin = installed_bin_path();
-    std::fs::copy(&src, &bin).context("copy binary to ~/.local/bin/macstats")?;
+    // Create MacStats.app bundle structure.
+    let app   = app_bundle_path();
+    let macos = format!("{app}/Contents/MacOS");
+    let exe   = bundle_exe_path();
 
+    std::fs::create_dir_all(&macos).context("create MacStats.app/Contents/MacOS")?;
+
+    // Symlink ~/.local/bin/macstats → inside the bundle so `macstats` works on PATH.
+    let symlink = expand_tilde("~/.local/bin/macstats");
+    let _ = std::fs::remove_file(&symlink);
+    std::os::unix::fs::symlink(&exe, &symlink).context("create ~/.local/bin/macstats symlink")?;
+
+    // Write Info.plist — the bundle ID is what TCC remembers, not the path.
+    let info_plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>{BUNDLE_ID}</string>
+  <key>CFBundleName</key>
+  <string>MacStats</string>
+  <key>CFBundleDisplayName</key>
+  <string>MacStats</string>
+  <key>CFBundleExecutable</key>
+  <string>macstats</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>NSAccessibilityUsageDescription</key>
+  <string>MacStats counts keystrokes and clicks to show your productivity stats.</string>
+  <key>LSUIElement</key>
+  <true/>
+</dict>
+</plist>
+"#
+    );
+    std::fs::write(format!("{app}/Contents/Info.plist"), info_plist)
+        .context("write Info.plist")?;
+
+    // Copy binary into the bundle.
+    std::fs::copy(&src, &exe).context("copy binary into bundle")?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755))
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755))
             .context("chmod +x")?;
     }
 
-    // Ad-hoc sign at the stable path — required on macOS Ventura+ for event-tap.
+    // Sign with an identifier-based designated requirement so TCC recognises the
+    // bundle by ID across rebuilds — not by binary hash (which changes every build).
+    let dr = format!("=designated => identifier \"{BUNDLE_ID}\"");
     match std::process::Command::new("codesign")
-        .args(["--force", "--deep", "--sign", "-", &bin])
+        .args(["--force", "--deep", "--sign", "-", "--requirements", &dr, &app])
         .output()
     {
-        Ok(o) if o.status.success() => println!("Signed  → {bin}"),
+        Ok(o) if o.status.success() => println!("Signed  → {app}"),
         _ => eprintln!("  (codesign skipped — install Xcode Command Line Tools if tap fails)"),
     }
 
+    // Write launchd plist pointing at the bundle executable.
     let plist_dir  = expand_tilde("~/Library/LaunchAgents");
     let plist_file = plist_path();
     std::fs::create_dir_all(&plist_dir).context("create LaunchAgents dir")?;
@@ -429,10 +476,10 @@ fn cmd_install() -> Result<()> {
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>{PLIST_LABEL}</string>
+  <string>{BUNDLE_ID}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>{bin}</string>
+    <string>{exe}</string>
     <string>serve</string>
   </array>
   <key>RunAtLoad</key>
@@ -451,79 +498,54 @@ fn cmd_install() -> Result<()> {
 </plist>
 "#
     );
-
     std::fs::write(&plist_file, plist).context("write plist")?;
     println!("Wrote   → {plist_file}");
 
-    // Unload any previous version first (ignore errors)
+    // Unload any previous version (ignore errors), then load.
     let _ = std::process::Command::new("launchctl").args(["unload", &plist_file]).output();
     run_cmd("launchctl", &["load", "-w", &plist_file])?;
 
     println!();
-    println!("  {} macstats is installed and running!", "✓".green().bold());
+    println!("  {} MacStats installed!", "✓".green().bold());
     println!();
-    print_accessibility_instructions(&bin);
+    print_accessibility_instructions(&app);
     Ok(())
 }
 
 fn cmd_accessibility() -> Result<()> {
-    let bin = installed_bin_path();
+    let app = app_bundle_path();
 
-    // Try to grant via sqlite3 first (requires terminal to have Full Disk Access).
-    let tcc = "/Library/Application Support/com.apple.TCC/TCC.db";
-    let sql = format!(
-        "INSERT OR REPLACE INTO access(\
-         service,client,client_type,auth_value,auth_reason,auth_version,\
-         indirect_object_identifier,last_modified) \
-         VALUES('kTCCServiceAccessibility','{bin}',1,2,4,1,'UNUSED',\
-         strftime('%s','now'));"
-    );
-    let result = std::process::Command::new("sudo")
-        .args(["sqlite3", tcc, &sql])
-        .status();
+    let ax = crate::accessibility::is_trusted();
+    let im = crate::accessibility::input_monitoring_granted();
 
-    match result {
-        Ok(s) if s.success() => {
-            println!("  {} Accessibility granted via TCC database!", "✓".green().bold());
-            println!("  Restart the daemon:  macstats daemon restart");
-            return Ok(());
-        }
-        _ => {}
+    if ax && im {
+        println!("  {} Both permissions granted — tracking is active.", "✓".green().bold());
+        return Ok(());
     }
 
-    // Fallback: open System Settings and guide the user through the GUI.
-    let _ = std::process::Command::new("open")
-        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        .spawn();
+    if !ax { crate::accessibility::request_access(); }
+    if !im { crate::accessibility::request_input_monitoring(); }
 
-    print_accessibility_instructions(&bin);
+    print_accessibility_instructions(&app);
     Ok(())
 }
 
-fn print_accessibility_instructions(bin: &str) {
-    let tcc = "/Library/Application Support/com.apple.TCC/TCC.db";
-    let sql = format!(
-        "INSERT OR REPLACE INTO access(\
-         service,client,client_type,auth_value,auth_reason,auth_version,\
-         indirect_object_identifier,last_modified) \
-         VALUES('kTCCServiceAccessibility','{bin}',1,2,4,1,'UNUSED',strftime('%s','now'));"
-    );
-
-    println!("  {}", "Grant Accessibility access to start tracking:".bold());
+fn print_accessibility_instructions(app_path: &str) {
+    println!("  {}", "Two permissions required (both under Privacy & Security):".bold());
     println!();
-    println!("  {} One-command option (if your terminal has Full Disk Access):", "→".cyan());
+    println!("  1. {} → add {} → toggle ON",
+        "Accessibility".cyan().bold(), app_path);
+    println!("  2. {} → add {} → toggle ON",
+        "Input Monitoring".cyan().bold(), app_path);
     println!();
-    println!("    sudo sqlite3 \"{}\" \\", tcc);
-    println!("      \"{}\"", sql);
+    println!("  Input Monitoring is what rdev actually needs to receive");
+    println!("  keystroke and click events on macOS Sonoma / Sequoia.");
     println!();
-    println!("  {} GUI option (System Settings is opening):", "→".cyan());
-    println!("  1. Privacy & Security → Accessibility");
-    println!("  2. Click {} then press {}", "+".bold().cyan(), "⌘ Shift G".bold());
-    println!("  3. Paste: {}", bin.cyan().bold());
-    println!("  4. Click Open, toggle {} ON", "macstats".bold());
+    println!("  macOS remembers by bundle ID ({BUNDLE_ID}),");
+    println!("  so you only need to do this once — even after updates.");
     println!();
-    println!("  After either method:  macstats daemon restart");
-    println!("  Dashboard →  {}", "http://localhost:8421".cyan());
+    println!("  After granting both:  macstats daemon restart");
+    println!("  Dashboard → {}", "http://localhost:8421".cyan());
 }
 
 // ── Display helpers ───────────────────────────────────────────────────────────

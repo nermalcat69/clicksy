@@ -1,34 +1,58 @@
-/// Accessibility permission helper.
-///
-/// Calling AXIsProcessTrusted() from an unsigned binary on macOS Ventura+
-/// triggers OS_REASON_CODESIGNING and the process is killed before main()
-/// runs.  Instead we rely on rdev's own error to detect missing permission,
-/// and guide the user via printed instructions + opening System Settings.
-use tracing::warn;
+use core_foundation::{
+    base::TCFType,
+    boolean::CFBoolean,
+    dictionary::CFDictionary,
+    string::CFString,
+};
 
-/// Opens System Settings to the Accessibility pane and prints instructions.
-/// Call this when rdev::listen returns an error (permission denied).
-pub fn on_permission_denied(binary_path: &str) {
-    warn!("event tap failed — accessibility permission likely not granted");
+// ── Accessibility (AX) ────────────────────────────────────────────────────────
 
-    let _ = std::process::Command::new("open")
-        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        .spawn();
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXIsProcessTrustedWithOptions(
+        options: core_foundation::dictionary::CFDictionaryRef,
+    ) -> bool;
+}
 
-    eprintln!();
-    eprintln!("  ╔══════════════════════════════════════════════════════════════╗");
-    eprintln!("  ║  MacStats needs Accessibility access to count keystrokes     ║");
-    eprintln!("  ║                                                              ║");
-    eprintln!("  ║  System Settings is opening automatically.                   ║");
-    eprintln!("  ║  → Privacy & Security → Accessibility → click +             ║");
-    eprintln!("  ║  → Press ⌘ Shift G and paste the path below:               ║");
-    eprintln!("  ║                                                              ║");
-    eprintln!("  ║    {:<58}║", binary_path);
-    eprintln!("  ║                                                              ║");
-    eprintln!("  ║  → Click Open, then toggle macstats ON                      ║");
-    eprintln!("  ║                                                              ║");
-    eprintln!("  ║  Tip: run  macstats accessibility  to re-open this pane.    ║");
-    eprintln!("  ║  macstats restarts every 5 s via launchd until approved.    ║");
-    eprintln!("  ╚══════════════════════════════════════════════════════════════╝");
-    eprintln!();
+/// Returns true if this process already has Accessibility permission.
+pub fn is_trusted() -> bool {
+    unsafe { AXIsProcessTrustedWithOptions(std::ptr::null()) }
+}
+
+/// If not granted, shows the standard system dialog (System Settings →
+/// Accessibility). Returns whether access is currently granted.
+pub fn request_access() -> bool {
+    let key = CFString::from_static_string("AXTrustedCheckOptionPrompt");
+    let dict = CFDictionary::from_CFType_pairs(&[(
+        key.as_CFType(),
+        CFBoolean::true_value().as_CFType(),
+    )]);
+    unsafe { AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef()) }
+}
+
+// ── Input Monitoring (rdev / CGEventTap listen-only) ─────────────────────────
+//
+// rdev uses kCGEventTapOptionListenOnly, which on macOS Sonoma+ requires the
+// separate "Input Monitoring" TCC permission (kIOHIDRequestTypeListenEvent),
+// not just Accessibility.  Without it the event tap starts silently but the
+// callback is never called.
+
+#[link(name = "IOKit", kind = "framework")]
+extern "C" {
+    // Returns 0 = granted, 1 = denied, 2 = not determined.
+    fn IOHIDCheckAccess(request_type: u32) -> u32;
+    // Shows the system prompt if needed; returns true if already granted.
+    fn IOHIDRequestAccess(request_type: u32) -> bool;
+}
+
+const IOHID_REQUEST_TYPE_LISTEN_EVENT: u32 = 1;
+
+pub fn input_monitoring_granted() -> bool {
+    unsafe { IOHIDCheckAccess(IOHID_REQUEST_TYPE_LISTEN_EVENT) == 0 }
+}
+
+/// If not granted, shows the Input Monitoring system prompt.
+/// Returns whether access is currently granted.
+pub fn request_input_monitoring() -> bool {
+    unsafe { IOHIDRequestAccess(IOHID_REQUEST_TYPE_LISTEN_EVENT) }
 }
