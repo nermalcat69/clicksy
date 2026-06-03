@@ -1,0 +1,7 @@
+/target/
+dashboard/node_modules/
+dashboard/.svelte-kit/
+dashboard/build/
+*.db
+*.db-shm
+*.db-wal
