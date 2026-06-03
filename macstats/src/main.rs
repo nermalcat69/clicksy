@@ -69,11 +69,8 @@ enum DaemonCmd { Start, Stop, Restart, Status }
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    // `serve` blocks on the main thread (rdev CFRunLoop requirement)
-    if matches!(cli.command, Some(Cmd::Serve) | None) {
-        if matches!(cli.command, Some(Cmd::Serve)) {
-            return run_serve();
-        }
+    if matches!(cli.command, Some(Cmd::Serve)) {
+        return run_serve();
     }
 
     tokio::runtime::Builder::new_current_thread()
@@ -298,7 +295,7 @@ async fn cmd_achievements() -> Result<()> {
             let name = a["name"].as_str().unwrap_or("");
             let desc = a["description"].as_str().unwrap_or("");
             let when = unlocked
-                .map(|ts| format!("  {}", fmt_ts(Some(ts)).dimmed().to_string()))
+                .map(|ts| format!("  {}", fmt_ts(Some(ts)).dimmed()))
                 .unwrap_or_default();
             println!("  {} {:<24} {}{}", icon, name.bold(), desc.dimmed(), when);
         }
@@ -557,8 +554,7 @@ fn fmt_num(n: Option<i64>) -> String {
 
 fn fmt_f(f: Option<f64>) -> String {
     match f {
-        None => "—".to_string(),
-        Some(v) if v == 0.0 => "—".to_string(),
+        None | Some(0.0) => "—".to_string(),
         Some(v) => format!("{:.1}", v),
     }
 }

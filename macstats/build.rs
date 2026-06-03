@@ -37,7 +37,7 @@ fn emit_rerun_recursive(dir: &PathBuf) {
 
 fn dir_hash(dir: &PathBuf) -> u64 {
     use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
+    use std::hash::Hasher;
     let mut h = DefaultHasher::new();
     hash_dir_inner(dir, &mut h);
     h.finish()

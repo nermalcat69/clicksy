@@ -83,13 +83,8 @@ fn handle_event(state: &Arc<SharedState>, event: &Event) {
             state.record_activity();
         }
 
-        EventType::KeyRelease(key) => {
-            match key {
-                Key::ControlLeft | Key::ControlRight => {
-                    state.ctrl_held.store(false, Ordering::Relaxed);
-                }
-                _ => {}
-            }
+        EventType::KeyRelease(Key::ControlLeft | Key::ControlRight) => {
+            state.ctrl_held.store(false, Ordering::Relaxed);
         }
 
         EventType::ButtonPress(Button::Left) => {

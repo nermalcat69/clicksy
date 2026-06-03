@@ -70,7 +70,7 @@ fn sample_battery() -> Option<BatteryStat> {
 
     Some(BatteryStat {
         timestamp:      Utc::now().timestamp(),
-        cycle_count:    cycle_count,
+        cycle_count,
         health_percent: Some(health_pct),
         max_capacity_wh: None,
         is_charging:    is_charging || is_plugged_in,
