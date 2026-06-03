@@ -236,10 +236,9 @@ async fn cmd_keyboard() -> Result<()> {
 async fn cmd_typing() -> Result<()> {
     let v = get("/typing").await?;
     header("Typing Analytics");
-    kv("Avg Typing WPM",  fmt_f(v["avg_typing_wpm"].as_f64()));
-    kv("Peak 10s WPM",    fmt_f(v["peak_wpm_10s"].as_f64()));
-    kv("Peak 1m WPM",     fmt_f(v["peak_wpm_1m"].as_f64()));
-    kv("All-time Peak",   fmt_f(v["highest_wpm_ever"].as_f64()));
+    kv("Avg Typing WPM", fmt_f(v["avg_typing_wpm"].as_f64()));
+    kv("Peak 1m WPM",    fmt_f(v["peak_wpm_1m"].as_f64()));
+    kv("All-time Peak",  fmt_f(v["highest_wpm_ever"].as_f64()));
     Ok(())
 }
 

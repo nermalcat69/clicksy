@@ -78,9 +78,8 @@ fn handle_event(state: &Arc<SharedState>, event: &Event) {
             }
             state.keys_this_minute.fetch_add(1, Ordering::Relaxed);
             state.session_keys.fetch_add(1, Ordering::Relaxed);
-            // Only update WPM for keys that contribute to actual typing.
             if is_typing_key(key) {
-                state.record_keypress();
+                state.record_keypress(key);
             }
             state.record_activity();
         }

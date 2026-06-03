@@ -163,6 +163,5 @@ impl ProductivityScore {
 pub struct TypingResponse {
     pub avg_typing_wpm: f64,
     pub peak_wpm_1m: f64,
-    pub peak_wpm_10s: f64,
     pub highest_wpm_ever: f64,
 }

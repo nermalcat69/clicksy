@@ -19,16 +19,11 @@
 {#if !data}
   <div class="loading">Loading…</div>
 {:else}
-  <div class="grid grid-4">
+  <div class="grid grid-3">
     <div class="card">
       <div class="card-title">Avg Typing WPM</div>
       <div class="stat-big accent3">{fmtF(data.avg_typing_wpm)}</div>
       <div class="stat-sub">burst-only, today</div>
-    </div>
-    <div class="card">
-      <div class="card-title">Peak 10s WPM</div>
-      <div class="stat-big accent">{fmtF(data.peak_wpm_10s)}</div>
-      <div class="stat-sub">this session</div>
     </div>
     <div class="card">
       <div class="card-title">Peak 1m WPM</div>
@@ -37,7 +32,7 @@
     </div>
     <div class="card">
       <div class="card-title">All-time Peak</div>
-      <div class="stat-big">{fmtF(data.highest_wpm_ever)}</div>
+      <div class="stat-big accent">{fmtF(data.highest_wpm_ever)}</div>
       <div class="stat-sub">WPM ever</div>
     </div>
   </div>

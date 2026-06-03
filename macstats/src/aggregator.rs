@@ -111,7 +111,7 @@ async fn check_idle(state: &SharedState, db: &Arc<Database>) {
 
 async fn flush_minute(state: &SharedState, db: &Arc<Database>) {
     let ts = (Utc::now().timestamp() / 60) * 60;
-    let (keys, left, right, scroll, active, avg_wpm, max_wpm, _peak_10s) = state.flush_minute();
+    let (keys, left, right, scroll, active, avg_wpm, max_wpm) = state.flush_minute();
 
     if keys == 0 && left == 0 && right == 0 && scroll == 0.0 { return; }
 

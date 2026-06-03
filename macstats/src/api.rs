@@ -122,14 +122,12 @@ async fn keyboard(State(s): State<AppState>) -> Json<Value> {
 }
 
 async fn typing(State(s): State<AppState>) -> Json<Value> {
-    let lifetime    = s.db.get_lifetime().unwrap_or_default();
-    let today       = s.db.get_today().unwrap_or_default();
-    let peak_wpm_10s = s.state.get_peak_wpm_10s();
+    let lifetime = s.db.get_lifetime().unwrap_or_default();
+    let today    = s.db.get_today().unwrap_or_default();
 
     let resp = TypingResponse {
-        avg_typing_wpm:  today.average_wpm,
-        peak_wpm_1m:     today.max_wpm,
-        peak_wpm_10s,
+        avg_typing_wpm:   today.average_wpm,
+        peak_wpm_1m:      today.max_wpm,
         highest_wpm_ever: lifetime.highest_wpm,
     };
     Json(serde_json::to_value(resp).unwrap())
