@@ -42,6 +42,31 @@ pub fn run_event_listener(state: Arc<SharedState>) {
     }
 }
 
+/// Returns true for keys that contribute to actual typing (used for WPM).
+/// Excludes modifiers, navigation, function keys, and numpad.
+fn is_typing_key(key: &Key) -> bool {
+    !matches!(key,
+        Key::ControlLeft  | Key::ControlRight |
+        Key::Alt          | Key::AltGr        |
+        Key::MetaLeft     | Key::MetaRight     |
+        Key::ShiftLeft    | Key::ShiftRight    |
+        Key::CapsLock     | Key::Escape        |
+        Key::F1  | Key::F2  | Key::F3  | Key::F4  |
+        Key::F5  | Key::F6  | Key::F7  | Key::F8  |
+        Key::F9  | Key::F10 | Key::F11 | Key::F12 |
+        Key::UpArrow   | Key::DownArrow  |
+        Key::LeftArrow | Key::RightArrow |
+        Key::Home | Key::End | Key::PageUp | Key::PageDown |
+        Key::Insert     | Key::PrintScreen |
+        Key::ScrollLock | Key::Pause       | Key::NumLock  |
+        Key::KpReturn | Key::KpMinus | Key::KpPlus |
+        Key::KpMultiply | Key::KpDivide |
+        Key::Kp0 | Key::Kp1 | Key::Kp2 | Key::Kp3 | Key::Kp4 |
+        Key::Kp5 | Key::Kp6 | Key::Kp7 | Key::Kp8 | Key::Kp9 |
+        Key::Unknown(_)
+    )
+}
+
 fn handle_event(state: &Arc<SharedState>, event: &Event) {
     match &event.event_type {
         EventType::KeyPress(key) => {
@@ -53,7 +78,10 @@ fn handle_event(state: &Arc<SharedState>, event: &Event) {
             }
             state.keys_this_minute.fetch_add(1, Ordering::Relaxed);
             state.session_keys.fetch_add(1, Ordering::Relaxed);
-            state.record_keypress();
+            // Only update WPM for keys that contribute to actual typing.
+            if is_typing_key(key) {
+                state.record_keypress();
+            }
             state.record_activity();
         }
 

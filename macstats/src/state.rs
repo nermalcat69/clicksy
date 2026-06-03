@@ -97,9 +97,16 @@ impl SharedState {
             .unwrap_or(u64::MAX)
     }
 
-    /// Called on every KeyPress. Updates WPM windows and last_keypress.
+    /// Called on typing key presses. Updates WPM windows and last_keypress.
     pub fn record_keypress(&self) {
         let now = Instant::now();
+
+        // Ignore OS key-repeat events: no human types faster than ~200 WPM
+        // (≈ 60 ms/key). Anything under 30 ms is the OS repeating a held key.
+        let prev = *self.last_keypress.lock();
+        if prev.map(|t| now.duration_since(t).as_millis() < 30).unwrap_or(false) {
+            return;
+        }
         *self.last_keypress.lock() = Some(now);
 
         let (wpm_60s, wpm_10s) = {
