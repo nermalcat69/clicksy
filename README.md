@@ -1,4 +1,5 @@
 # MacStats
+<img width="1308" height="775" alt="image" src="https://github.com/user-attachments/assets/293c9064-d7cb-4206-904b-b404f135c352" />
 
 Personal productivity analytics for your Mac — counts keystrokes, clicks, scroll, and battery health entirely locally.
 
